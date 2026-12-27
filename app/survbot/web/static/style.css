@@ -1,0 +1,48 @@
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:#111;color:#eee;font:15px/1.4 system-ui,sans-serif}
+h1{font-size:19px;margin:0}
+h2{font-size:16px;font-weight:500;margin:14px 0 10px}
+.card{background:#1c1c1c;border:1px solid #3a3a3a;border-radius:12px;padding:16px}
+main{max-width:780px;margin:auto}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.layout{display:grid;grid-template-columns:1fr 236px;gap:16px;align-items:start}
+/* phone: camera, then driving controls, then the rest */
+@media(max-width:640px){
+  .layout{display:flex;flex-direction:column;align-items:stretch;gap:0}
+  .layout section{display:contents}
+  .layout section>*{order:3}
+  .layout section>:nth-child(-n+2){order:1}
+  .layout aside{order:2;margin-top:12px}
+}
+aside.card{padding:10px}
+hr{border:0;border-top:1px solid #3a3a3a;margin:16px 0 0}
+button{font:inherit;color:#eee;background:transparent;border:1px solid #555;border-radius:20px;padding:7px 16px;cursor:pointer}
+button:disabled{opacity:.4}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pills button.active{border-color:#1a84e8}
+.video{aspect-ratio:4/3;max-width:100%;background:#111820;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#aaa}
+.video img{width:100%;height:100%;object-fit:contain}
+[hidden]{display:none!important}
+.pad{display:grid;grid-template-columns:repeat(3,66px);grid-template-rows:repeat(3,66px);gap:7px;justify-content:center}
+.pad button{border:0;border-radius:12px;background:#334155;font-size:30px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad button.active{background:#1a84e8}
+.pad .stop{background:#b91c1c}
+#speed{width:100%}
+#speed-text{color:#06b6d4}
+#emergency{width:100%;margin-top:14px;border:0;background:#f94144}
+#emergency.active{background:#f59e0b;color:#000}
+.status{list-style:none;padding:0;margin:0 0 10px}
+.status li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}
+.badge{border-radius:12px;padding:2px 10px;font-size:13px;background:#333;text-align:right}
+.badge.ok{background:#14321f;color:#22c55e}
+.badge.error,.badge.blocked{background:#3b1717;color:#f87171}
+.badge.offline,.badge.unguarded,.badge.busy{background:#3a2e10;color:#fbbf24}
+.badge.unverified{background:#172c40;color:#60a5fa}
+.small{font-size:13px;color:#999}
+.banner{background:#3a2e10;color:#fbbf24;border-radius:8px;padding:8px 12px}
+.login{max-width:320px;margin:10vh auto}
+label{display:block;margin:10px 0}
+input:not([type=range]):not([type=checkbox]){display:block;width:100%;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #555;background:#111;color:#eee;font:inherit}
+.primary{background:#1a84e8;border-color:#1a84e8}
+.message{color:#fbbf24;min-height:1.4em}
+dialog{width:min(440px,94vw);background:#1c1c1c;color:#eee;border:1px solid #555;border-radius:12px}

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot dashboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="card">
+  <header>
+    <h1>Robot dashboard</h1>
+    <nav><button id="open-settings">Settings</button> <button id="logout">Log out</button></nav>
+  </header>
+  <p id="banner" class="banner" hidden></p>
+
+  <div class="layout">
+    <section>
+      <h2>Live camera</h2>
+      <div class="video">
+        <img id="stream" alt="Live camera" hidden>
+        <span id="no-video">Camera not detected</span>
+      </div>
+
+      <h2>Camera servo</h2>
+      <div class="pills">
+        <button data-servo="left">&#8249; Left</button>
+        <button data-servo="center">Center</button>
+        <button data-servo="right">Right &#8250;</button>
+      </div>
+
+      <hr>
+      <h2>Safety &amp; alerts</h2>
+      <ul id="alerts" class="status"></ul>
+    </section>
+
+    <aside class="card">
+      <h2>Device controls</h2>
+      <div class="pad">
+        <span></span><button data-cmd="forward" aria-label="Forward">&#8593;</button><span></span>
+        <button data-cmd="left" aria-label="Left">&#8592;</button>
+        <button data-cmd="stop" class="stop" aria-label="Stop">&#9632;</button>
+        <button data-cmd="right" aria-label="Right">&#8594;</button>
+        <span></span><button data-cmd="backward" aria-label="Backward">&#8595;</button><span></span>
+      </div>
+      <hr>
+      <div class="row"><h2>Speed</h2><strong id="speed-text">100%</strong></div>
+      <input id="speed" type="range" min="0" max="100" step="5" value="100" aria-label="Speed">
+      <div class="row small"><span>0%</span><span>100%</span></div>
+      <button id="emergency" class="danger">Emergency stop</button>
+    </aside>
+  </div>
+
+  <hr>
+  <h2>Hardware status</h2>
+  <ul id="hardware" class="status"></ul>
+  <div class="pills">
+    <button data-test="motors">Test motors</button>
+    <button data-test="servo">Test servo</button>
+  </div>
+  <p class="small">Lift the wheels off the ground before testing the motors.</p>
+</main>
+
+<dialog id="settings">
+  <div class="row"><h1>Settings</h1><button id="close-settings">Close</button></div>
+  <p id="message" class="message"></p>
+
+  <form id="general">
+    <h2>Email alerts</h2>
+    <label>Sender Gmail <input name="sender_email" type="email"></label>
+    <label>Gmail app password <input name="email_password" type="password" autocomplete="off"></label>
+    <label>Send alerts to <input name="receiver_email" type="email"></label>
+    <h2>Obstacle stop</h2>
+    <label>Stop distance (cm) <input name="stop_distance_cm" type="number" min="5" max="200" required></label>
+    <label class="check"><input name="require_sensor" type="checkbox"> Block forward when the sensor is offline</label>
+    <button class="primary">Save</button>
+  </form>
+
+  <hr>
+  <form id="face">
+    <h2>Known faces</h2>
+    <label>Name <input name="name" required pattern="[A-Za-z][A-Za-z ]*" maxlength="40"></label>
+    <label>Photo <input name="photo" type="file" accept="image/jpeg,image/png,image/bmp" required></label>
+    <button class="primary">Upload</button>
+    <ul id="faces" class="status"></ul>
+  </form>
+
+  <hr>
+  <form id="account">
+    <h2>Login</h2>
+    <label>Username <input name="username" required></label>
+    <label>Current password <input name="current_password" type="password" required></label>
+    <label>New password <input name="new_password" type="password" minlength="5" required></label>
+    <button class="primary">Change login</button>
+  </form>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>
