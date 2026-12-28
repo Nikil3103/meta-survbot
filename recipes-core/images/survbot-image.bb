@@ -9,8 +9,6 @@ IMAGE_FEATURES += "ssh-server-openssh allow-root-login"
 SURVBOT_ROOT_HASH ?= "*"
 EXTRA_USERS_PARAMS = "usermod -p '${SURVBOT_ROOT_HASH}' root;"
 
-# Add one line per lesson
-# Lesson 1: Wi-Fi
 IMAGE_INSTALL:append = " survbot-wifi kernel-modules nano"
 
 # Room for uploaded faces and saved photos (KiB)
