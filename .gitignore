@@ -1,7 +1,3 @@
 kas-local.yml
-.vscode
-__pycache__/
 build/
 layers/
-app/known_faces/*
-!app/known_faces/README.txt

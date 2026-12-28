@@ -3,12 +3,8 @@ Description=Survbot surveillance robot
 After=network.target
 
 [Service]
-Type=simple
-EnvironmentFile=-/etc/survbot/survbot.env
+ExecStart=/usr/bin/python3 /opt/survbot/web.py
 Environment=PYTHONUNBUFFERED=1
-Environment=PYTHONDONTWRITEBYTECODE=1
-Environment=PYTHONPATH=@APP_DIR@
-ExecStart=/usr/bin/python3 -m survbot
 Restart=always
 RestartSec=5
 

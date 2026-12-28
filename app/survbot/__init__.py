@@ -1,1 +1,0 @@
-"""Survbot: surveillance robot application."""

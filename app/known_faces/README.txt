@@ -1,1 +1,0 @@
-Optional photos to build into the image, named like john_1.jpg, john_2.jpg.

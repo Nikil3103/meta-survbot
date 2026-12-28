@@ -1,20 +1,175 @@
-"""Web server: login, dashboard, JSON API and the MJPEG live stream."""
+#!/usr/bin/env python3
+"""Survbot web application. Start it with: python3 web.py"""
 
+import hashlib
+import hmac
 import json
+import os
 import secrets
+import signal
 import threading
 import time
+from dataclasses import dataclass
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import faces
+from face import Camera, EmailNotifier, Vision, add_face, delete_face, list_faces
+from hardware import Motors, Robot, Servo, Sonar
 
-STATIC = Path(__file__).parent / "static"
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css"}
-PUBLIC = {"/login": "login.html", "/style.css": "style.css", "/login.js": "login.js"}
-PRIVATE = {"/": "dashboard.html", "/app.js": "app.js"}
+
+# ======================================================================
+# Fixed configuration (override with environment variables)
+# ======================================================================
+
+APP_DIR = Path(__file__).resolve().parent   # /opt/survbot on the robot
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path
+    model_dir: Path
+    web_port: int
+    camera_index: str
+    face_threshold: float
+    unknown_frames: int
+    clear_frames: int
+    cooldown_s: int
+    gpio_chip: str
+    pwm_root: Path
+    motor_pins: tuple
+    speed_pwm_channel: int
+    servo_pwm_channel: int
+    servo_angles: dict
+    trig_pin: int
+    echo_pin: int
+
+    @property
+    def known_faces_dir(self):
+        return self.data_dir / "known_faces"
+
+    @property
+    def unknown_faces_dir(self):
+        return self.data_dir / "unknown_faces"
+
+    @property
+    def log_dir(self):
+        return self.data_dir / "logs"
+
+    @property
+    def settings_path(self):
+        return self.data_dir / "settings.json"
+
+    @property
+    def cascade_path(self):
+        return self.model_dir / "haarcascade_frontalface_default.xml"
+
+
+def load(env=None):
+    env = os.environ if env is None else env
+
+    def get(key, default):
+        return env.get(key, "").strip() or str(default)
+
+    return Config(
+        data_dir=Path(get("SURVBOT_DATA_DIR", "/var/lib/survbot")),
+        model_dir=Path(get("SURVBOT_MODEL_DIR", APP_DIR / "models")),
+        web_port=int(get("WEB_PORT", 8080)),
+        camera_index=get("CAMERA_INDEX", "auto").lower(),
+        face_threshold=float(get("FACE_CONFIDENCE_THRESHOLD", 70)),
+        unknown_frames=int(get("UNKNOWN_FRAMES_REQUIRED", 5)),
+        clear_frames=int(get("UNKNOWN_CLEAR_FRAMES_REQUIRED", 15)),
+        cooldown_s=int(get("ALERT_COOLDOWN_SECONDS", 30)),
+        gpio_chip=get("GPIO_CHIP", "/dev/gpiochip0"),
+        pwm_root=Path(get("PWM_ROOT", "/sys/class/pwm")),
+        motor_pins=tuple(int(get(f"PIN_IN{n}", d))
+                         for n, d in ((1, 17), (2, 27), (3, 22), (4, 23))),
+        speed_pwm_channel=int(get("SPEED_PWM_CHANNEL", 0)),   # GPIO18
+        servo_pwm_channel=int(get("SERVO_PWM_CHANNEL", 1)),   # GPIO19
+        servo_angles={name: int(get(f"SERVO_{name.upper()}", d))
+                      for name, d in (("left", 150), ("center", 90), ("right", 30))},
+        trig_pin=int(get("PIN_TRIG", 24)),
+        echo_pin=int(get("PIN_ECHO", 25)),
+    )
+
+
+# ======================================================================
+# Settings saved from the web page
+# ======================================================================
+
+DEFAULTS = {
+    "username": "admin",
+    "password_salt": "",
+    "password_hash": "",
+    "sender_email": "",
+    "email_password": "",
+    "receiver_email": "",
+    "require_sensor": True,
+    "stop_distance_cm": 25,
+}
+
+
+def _hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 100_000).hex()
+
+
+class Settings:
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.Lock()
+        self._data = dict(DEFAULTS)
+        try:
+            self._data.update(json.loads(path.read_text()))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError) as error:
+            print(f"[SETTINGS] Cannot read {path}, using defaults: {error}")
+        if not self._data["password_hash"]:
+            self._set_password("admin")
+
+    def get(self, key):
+        with self._lock:
+            return self._data[key]
+
+    def update(self, **values):
+        with self._lock:
+            self._data.update(values)
+            self._save()
+
+    def _set_password(self, password):
+        self._data["password_salt"] = secrets.token_hex(16)
+        self._data["password_hash"] = _hash(password, self._data["password_salt"])
+
+    def change_login(self, username, password):
+        with self._lock:
+            self._data["username"] = username
+            self._set_password(password)
+            self._save()
+
+    def check_login(self, username, password):
+        with self._lock:
+            user_ok = hmac.compare_digest(username.encode(), self._data["username"].encode())
+            hash_ok = hmac.compare_digest(
+                _hash(password, self._data["password_salt"]), self._data["password_hash"])
+        return user_ok and hash_ok
+
+    def is_default_login(self):
+        return self.check_login("admin", "admin")
+
+    def _save(self):
+        temp = self.path.with_suffix(".tmp")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self._data, f, indent=2)
+        os.replace(temp, self.path)
+
+
+# ======================================================================
+# Web server
+# ======================================================================
+
+PAGE = APP_DIR / "index.html"
 SESSION_S = 12 * 3600
 MAX_JSON = 10_000
 MAX_PHOTO = 5_000_000
@@ -111,10 +266,6 @@ def make_server(app, host, port):
         def _json(self, code, obj, headers=()):
             self._send(code, json.dumps(obj).encode(), headers=headers)
 
-        def _file(self, name):
-            path = STATIC / name
-            self._send(200, path.read_bytes(), TYPES[path.suffix])
-
         def _token(self):
             cookie = SimpleCookie(self.headers.get("Cookie", ""))
             return cookie["session"].value if "session" in cookie else ""
@@ -127,14 +278,10 @@ def make_server(app, host, port):
 
         def do_GET(self):
             path = urlsplit(self.path).path
-            if path in PUBLIC:
-                return self._file(PUBLIC[path])
+            if path == "/":                 # the page holds no private data
+                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if not sessions.valid(self._token()):
-                if path == "/":
-                    return self._send(303, b"", headers=[("Location", "/login")])
                 return self._json(401, {"error": "login required"})
-            if path in PRIVATE:
-                return self._file(PRIVATE[path])
             if path == "/api/status":
                 return self._json(200, status(app))
             if path == "/api/settings":
@@ -144,7 +291,7 @@ def make_server(app, host, port):
                 data["email_password_set"] = bool(app.settings.get("email_password"))
                 return self._json(200, data)
             if path == "/api/faces":
-                return self._json(200, faces.list_faces(app.cfg.known_faces_dir))
+                return self._json(200, list_faces(app.cfg.known_faces_dir))
             if path == "/stream":
                 return self._stream()
             self._json(404, {"error": "not found"})
@@ -185,7 +332,7 @@ def make_server(app, host, port):
                     return self._json(401, {"error": "login required"})
                 if url.path == "/api/faces":
                     name = parse_qs(url.query).get("name", [""])[0]
-                    saved = faces.add_face(app.cfg.known_faces_dir, app.vision.recognizer,
+                    saved = add_face(app.cfg.known_faces_dir, app.vision.recognizer,
                                            name, self._body(MAX_PHOTO))
                     return self._json(200, {"file": saved})
                 data = json.loads(self._body(MAX_JSON) or b"{}")
@@ -261,7 +408,7 @@ def make_server(app, host, port):
             self._json(200, {})
 
         def _delete_face(self, data):
-            faces.delete_face(app.cfg.known_faces_dir, data["file"])
+            delete_face(app.cfg.known_faces_dir, data["file"])
             self._json(200, {})
 
     ACTIONS = {
@@ -279,3 +426,66 @@ def make_server(app, host, port):
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     return server
+
+
+# ======================================================================
+# Start-up
+# ======================================================================
+
+class App:
+    def __init__(self, cfg):
+        for folder in (cfg.known_faces_dir, cfg.unknown_faces_dir, cfg.log_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.cfg = cfg
+        self.settings = Settings(cfg.settings_path)
+        self.camera = Camera(cfg.camera_index)
+        self.notifier = EmailNotifier(self.settings, cfg.cooldown_s)
+        self.vision = Vision(cfg, self.camera, self.notifier)
+        self.motors = Motors(cfg)
+        self.servo = Servo(cfg)
+        self.sonar = Sonar(cfg)
+        self.robot = Robot(self.motors, self.sonar, self.settings)
+        self.sonar.on_reading = self.robot.check
+        self.stop = threading.Event()
+
+    def start(self):
+        self.camera.start()
+        self.vision.start()
+        self.sonar.start()
+        threading.Thread(target=self._watchdog, daemon=True).start()
+
+    def _watchdog(self):
+        while not self.stop.wait(0.1):
+            self.robot.check()
+
+    def close(self):
+        self.stop.set()
+        self.robot.move("stop")
+        self.sonar.stop()
+        self.vision.stop()
+        self.camera.stop()
+        self.notifier.wait()
+        self.motors.close()
+
+
+def main():
+    app = App(load())
+    server = make_server(app, "0.0.0.0", app.cfg.web_port)
+
+    def shutdown(signum, frame):
+        app.stop.set()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    app.start()
+    print(f"[WEB] Dashboard on port {app.cfg.web_port}")
+    try:
+        server.serve_forever()
+    finally:
+        app.close()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
