@@ -1,7 +1,7 @@
 SUMMARY = "Survbot image"
 LICENSE = "MIT"
 
-inherit core-image extrausers
+inherit core-image 
 
 IMAGE_FEATURES += "ssh-server-openssh allow-root-login"
 
