@@ -5,5 +5,5 @@ inherit core-image
 
 IMAGE_FEATURES += "ssh-server-openssh allow-root-login"
 
-IMAGE_INSTALL:append = " survbot-wifi kernel-modules nano survbot-services survbot v4l-utils"
+IMAGE_INSTALL:append = " survbot-wifi kernel-modules survbot-services survbot v4l-utils"
 IMAGE_ROOTFS_EXTRA_SPACE = "524288"
